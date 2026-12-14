@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#FBF4EA">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png">
+<title>LifeQuest</title>
+<style>
+:root{--cream:#FBF4EA;--pink:#F6D9D5;--beige:#EADBC8;--rose:#C98B8B;--brown:#6B4F43;--gold:#E8B04B;--card:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--cream);color:var(--brown);font:16px/1.4 system-ui,sans-serif}
+#app{max-width:480px;margin:0 auto;min-height:100vh;padding:16px 16px 92px}
+h1,h2,h3{margin:0 0 8px}h2{font-size:18px}.card{background:var(--card);border-radius:18px;padding:14px;margin:12px 0;box-shadow:0 2px 8px #6b4f4314}
+.row{display:flex;align-items:center;gap:10px}.sp{justify-content:space-between}.muted{opacity:.65;font-size:13px}
+input,select{width:100%;padding:11px;border:1.5px solid var(--beige);border-radius:12px;background:#fff;color:var(--brown);font:inherit;margin:4px 0}
+button{border:0;border-radius:12px;padding:10px 14px;background:var(--rose);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+button.ghost{background:var(--beige);color:var(--brown)}button.sm{padding:6px 10px;font-size:13px}button:disabled{opacity:.5}
+.bar{height:12px;background:var(--beige);border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--gold),var(--rose));transition:width .6s}
+.chip{display:inline-block;padding:8px 12px;margin:4px 4px 0 0;border-radius:20px;background:var(--beige);cursor:pointer}.chip.on{background:var(--rose);color:#fff}
+.stat{flex:1;text-align:center;background:var(--pink);border-radius:14px;padding:10px}.stat b{display:block;font-size:20px}
+.done{opacity:.55;text-decoration:line-through}.tag{font-size:11px;background:var(--beige);border-radius:8px;padding:2px 7px}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;display:flex;justify-content:center;box-shadow:0 -2px 10px #0001;padding-bottom:env(safe-area-inset-bottom)}
+nav div{display:flex;width:100%;max-width:480px}nav a{flex:1;text-align:center;padding:10px 0;font-size:12px;cursor:pointer;opacity:.55}nav a.on{opacity:1;color:var(--rose);font-weight:700}nav a span{display:block;font-size:20px}
+.toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);background:var(--brown);color:#fff;padding:10px 16px;border-radius:14px;z-index:9}
+.lvl{position:fixed;inset:0;background:#6b4f43e6;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:10;animation:pop .5s}
+.lvl h1{font-size:64px;color:var(--gold)}@keyframes pop{from{transform:scale(.6);opacity:0}}
+.empty{text-align:center;padding:24px 8px;opacity:.7}
+</style></head><body><div id="app">Memuat…</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+const sb=supabase.createClient('https://pmdcbjaycwzaemzfkhlp.supabase.co','sb_publishable_btsWv1aY6BHtORaOABkuWQ_9ojAxmZh');
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const CATS={personal_growth:'Personal Growth',education:'Education',career:'Career',business:'Business',finance:'Financial',daily_routine:'Daily Routine'};
+const TPL=[['Bangun pagi','daily_routine','easy'],['Membaca buku','education','easy'],['Belajar','education','medium'],['Olahraga','personal_growth','medium'],['Membersihkan kamar','daily_routine','easy'],['Membuat konten','career','medium'],['Mengembangkan bisnis','business','hard'],['Mengatur keuangan','finance','medium']];
+const S={tab:'home',session:null,profile:null,stats:null,cfg:{},quests:[],comps:[],habits:[],hlogs:[],mode:'login',msg:'',recovery:false,pick:[],loading:true};
+const uid=()=>S.session.user.id;
+const today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:S.profile?.timezone||'Asia/Jakarta'});
+const ago=n=>{const d=new Date(today());d.setDate(d.getDate()-n);return d.toISOString().slice(0,10)};
+function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.body.append(e);setTimeout(()=>e.remove(),2200)}
+function levelUp(l){const e=document.createElement('div');e.className='lvl';e.innerHTML=`<div>LEVEL UP!</div><h1>${l}</h1><button onclick="this.parentNode.remove()">Lanjut</button>`;document.body.append(e)}
+
+async function load(){
+  const p=await sb.from('profiles').select('*').eq('id',uid()).single();S.profile=p.data;
+  const [st,cf,q,h,hl,cp]=await Promise.all([
+    sb.from('player_stats').select('*').eq('user_id',uid()).single(),
+    sb.from('xp_config').select('*'),
+    sb.from('quests').select('*').order('created_at',{ascending:false}),
+    sb.from('habits').select('*').order('created_at'),
+    sb.from('habit_logs').select('habit_id,local_date').gte('local_date',ago(7)),
+    sb.from('quest_completions').select('quest_id,local_date,xp_gained').order('created_at',{ascending:false}).limit(100)]);
+  S.stats=st.data;S.cfg=Object.fromEntries((cf.data||[]).map(r=>[r.key,Number(r.value)]));
+  S.quests=q.data||[];S.habits=h.data||[];S.hlogs=hl.data||[];S.comps=cp.data||[];
+  if(!S.pick.length)S.pick=[...(S.profile?.focus_areas||[])];
+}
+const isDone=q=>S.comps.some(c=>c.quest_id===q.id&&(!q.is_daily||c.local_date===today()));
+const habitDone=h=>S.hlogs.some(l=>l.habit_id===h.id&&(h.frequency==='weekly'||l.local_date===today()));
+
+function render(){
+  const a=$('#app');
+  if(S.loading){a.textContent='Memuat…';return}
+  if(S.recovery){a.innerHTML=`<h1>Password baru</h1><div class="card"><input id="pw" type="password" placeholder="Password baru (min. 6 karakter)"><button onclick="newPw()">Simpan</button><p class="muted">${esc(S.msg)}</p></div>`;return}
+  if(!S.session){a.innerHTML=authView();return}
+  if(!S.profile){a.textContent='Memuat…';return}
+  if(!(S.profile.focus_areas||[]).length){a.innerHTML=onboardView();return}
+  const v={home:homeView,quests:questsView,progress:progressView,business:businessView,profile:profileView}[S.tab]();
+  a.innerHTML=v+`<nav><div>${[['home','🏠','Home'],['quests','⚔️','Quests'],['progress','📈','Progress'],['business','💼','Business'],['profile','👤','Profile']].map(t=>`<a class="${S.tab===t[0]?'on':''}" onclick="go('${t[0]}')"><span>${t[1]}</span>${t[2]}</a>`).join('')}</div></nav>`;
+}
+const go=t=>{S.tab=t;render();scrollTo(0,0)};
+
+/* ---------- AUTH ---------- */
+function authView(){const r=S.mode==='register',f=S.mode==='forgot';
+  return `<div style="text-align:center;margin:30px 0 10px"><img src="icon-192.png" width="84" style="border-radius:22px"><h1>LifeQuest</h1><div class="muted">Make Your Life a Game.</div></div>
+  <div class="card">${r?'<input id="nm" placeholder="Nama panggilan">':''}<input id="em" type="email" placeholder="Email">${f?'':'<input id="pw" type="password" placeholder="Password (min. 6 karakter)">'}
+  <button style="width:100%;margin-top:8px" onclick="doAuth()">${f?'Kirim link reset':r?'Daftar':'Masuk'}</button>
+  <p class="muted">${esc(S.msg)}</p>
+  <div class="row sp"><a onclick="S.mode='${r?'login':'register'}';S.msg='';render()" style="cursor:pointer;color:var(--rose)">${r?'Sudah punya akun? Masuk':'Belum punya akun? Daftar'}</a>${S.mode==='login'?'<a onclick="S.mode=\'forgot\';S.msg=\'\';render()" style="cursor:pointer;color:var(--rose)">Lupa password</a>':''}</div></div>`}
+async function doAuth(){
+  const email=$('#em').value.trim(),pw=$('#pw')?.value;let r;
+  if(S.mode==='forgot'){r=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin});S.msg=r.error?r.error.message:'Link reset dikirim ke emailmu.';return render()}
+  if(S.mode==='register'){r=await sb.auth.signUp({email,password:pw,options:{data:{display_name:$('#nm').value.trim()||'Player'},emailRedirectTo:location.origin}});
+    if(!r.error&&!r.data.session){S.msg='Cek emailmu untuk konfirmasi, lalu masuk.';S.mode='login';return render()}}
+  else r=await sb.auth.signInWithPassword({email,password:pw});
+  if(r.error){S.msg=r.error.message;render()}
+}
+async function newPw(){const r=await sb.auth.updateUser({password:$('#pw').value});if(r.error){S.msg=r.error.message;return render()}S.recovery=false;toast('Password diganti ✔');await load();render()}
+const logout=async()=>{await sb.auth.signOut()};
+
+/* ---------- ONBOARDING ---------- */
+function onboardView(){return `<h1>Halo, ${esc(S.profile.display_name)}! 👋</h1><p>Pilih fokus hidupmu (boleh lebih dari satu):</p>
+  <div>${Object.entries(CATS).map(([k,v])=>`<span class="chip ${S.pick.includes(k)?'on':''}" onclick="tog('${k}')">${v}</span>`).join('')}</div>
+  <p class="muted">Zona waktu</p>${tzSelect()}<button style="width:100%;margin-top:14px" ${S.pick.length?'':'disabled'} onclick="saveFocus()">Mulai petualangan</button>`}
+const tzSelect=()=>`<select id="tz">${[['Asia/Jakarta','WIB'],['Asia/Makassar','WITA'],['Asia/Jayapura','WIT']].map(([z,n])=>`<option value="${z}" ${S.profile.timezone===z?'selected':''}>${n} (${z})</option>`).join('')}</select>`;
+function tog(k){S.pick=S.pick.includes(k)?S.pick.filter(x=>x!==k):[...S.pick,k];render()}
+async function saveFocus(){const r=await sb.from('profiles').update({focus_areas:S.pick,timezone:$('#tz').value}).eq('id',uid());if(r.error)return toast(r.error.message);await load();render()}
+
+/* ---------- HOME ---------- */
+function homeView(){const st=S.stats,b=S.cfg.level_base||50,L=st.level,lo=b*(L-1)**2,hi=b*L**2,pct=L>=100?100:Math.min(100,(st.total_xp-lo)/(hi-lo)*100);
+  const dq=S.quests.filter(q=>q.is_daily||!isDone(q)).slice(0,6);
+  return `<div class="row sp"><div><div class="muted">Selamat datang,</div><h1>${esc(S.profile.display_name)} ✨</h1></div><div style="font-size:42px">🧑‍🚀</div></div>
+  <div class="card"><div class="row sp"><b>Level ${L}</b><span class="muted">${st.total_xp} / ${hi} XP</span></div><div class="bar"><i style="width:${pct}%"></i></div></div>
+  <div class="row"><div class="stat"><b>🔥 ${st.streak_current}</b>streak</div><div class="stat"><b>🪙 ${st.coins}</b>koin</div><div class="stat"><b>⭐ ${st.streak_best}</b>streak terbaik</div></div>
+  <h2 style="margin-top:18px">Quest hari ini</h2>${dq.length?dq.map(questRow).join(''):`<div class="card empty">Belum ada quest. Buat yang pertama di tab Quests ⚔️</div>`}
+  <h2 style="margin-top:18px">Habit</h2>${S.habits.map(h=>`<div class="card row sp"><span class="${habitDone(h)?'done':''}">${esc(h.title)} <span class="tag">${h.frequency==='daily'?'harian':'mingguan'}</span></span><button class="sm ${habitDone(h)?'ghost':''}" onclick="toggleHabit('${h.id}')">${habitDone(h)?'✔ Selesai':'Check'}</button></div>`).join('')||'<div class="card empty">Belum ada habit.</div>'}
+  <div class="card"><input id="hn" placeholder="Habit baru, mis. Minum air 8 gelas"><div class="row"><select id="hf"><option value="daily">Harian</option><option value="weekly">Mingguan</option></select><button onclick="addHabit()">Tambah</button></div></div>`}
+function questRow(q){const d=isDone(q),xp=S.cfg['xp_'+q.difficulty];
+  return `<div class="card row sp"><div><div class="${d?'done':''}">${esc(q.title)}</div><span class="tag">${CATS[q.category]}</span> <span class="tag">${q.difficulty} · +${xp} XP</span>${q.is_daily?' <span class="tag">harian</span>':''}${q.deadline?` <span class="tag">⏰ ${q.deadline}</span>`:''}</div>
+  <div class="row">${d?'<span>✅</span>':`<button class="sm" onclick="complete('${q.id}')">Selesai</button>`}</div></div>`}
+async function complete(id){const {data,error}=await sb.rpc('complete_quest',{p_quest_id:id});if(error)return toast(error.message);
+  if(data.already_completed)toast('Sudah selesai ✔');else{toast('+'+data.xp_gained+' XP ✨');if(data.leveled_up)levelUp(data.level)}await load();render()}
+async function addHabit(){const t=$('#hn').value.trim();if(!t)return toast('Isi nama habit');const r=await sb.from('habits').insert({user_id:uid(),title:t,frequency:$('#hf').value});if(r.error)return toast(r.error.message);await load();render()}
+async function toggleHabit(id){const t=today(),has=S.hlogs.find(l=>l.habit_id===id&&l.local_date===t);
+  const r=has?await sb.from('habit_logs').delete().eq('habit_id',id).eq('local_date',t):await sb.from('habit_logs').insert({habit_id:id,user_id:uid(),local_date:t});
+  if(r.error)return toast(r.error.message);await load();render()}
+
+/* ---------- QUESTS ---------- */
+function questsView(){return `<h1>Quests ⚔️</h1>
+  <div class="card"><input id="qt" placeholder="Nama quest baru"><select id="qc">${Object.entries(CATS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
+  <select id="qd"><option value="easy">Easy (+${S.cfg.xp_easy} XP)</option><option value="medium">Medium (+${S.cfg.xp_medium} XP)</option><option value="hard">Hard (+${S.cfg.xp_hard} XP)</option></select>
+  <input id="qdl" type="date"><label class="row"><input id="qdaily" type="checkbox" style="width:auto"> Quest harian (bisa diulang tiap hari)</label>
+  <button style="width:100%;margin-top:8px" onclick="addQuest()">Tambah quest</button></div>
+  <p class="muted">Template cepat:</p><div>${TPL.map((t,i)=>`<span class="chip" onclick="addTpl(${i})">${t[0]}</span>`).join('')}</div>
+  <h2 style="margin-top:16px">Daftar quest</h2>${S.quests.length?S.quests.map(q=>questRow(q).replace('</div></div>',`<button class="sm ghost" onclick="editQ('${q.id}')">✏️</button><button class="sm ghost" onclick="delQ('${q.id}')">🗑️</button></div></div>`)).join(''):'<div class="card empty">Belum ada quest 🌱</div>'}`}
+async function insQ(o){const r=await sb.from('quests').insert({user_id:uid(),...o});if(r.error)return toast(r.error.message);await load();render()}
+function addQuest(){const t=$('#qt').value.trim();if(!t)return toast('Isi nama quest');insQ({title:t,category:$('#qc').value,difficulty:$('#qd').value,deadline:$('#qdl').value||null,is_daily:$('#qdaily').checked})}
+const addTpl=i=>insQ({title:TPL[i][0],category:TPL[i][1],difficulty:TPL[i][2],is_daily:true});
+async function editQ(id){const q=S.quests.find(x=>x.id===id),t=prompt('Ubah nama quest:',q.title);if(!t||!t.trim())return;const r=await sb.from('quests').update({title:t.trim()}).eq('id',id);if(r.error)return toast(r.error.message);await load();render()}
+async function delQ(id){if(!confirm('Hapus quest ini?'))return;const r=await sb.from('quests').delete().eq('id',id);if(r.error)return toast(r.error.message);await load();render()}
+
+/* ---------- PROGRESS ---------- */
+function progressView(){const w=S.comps.filter(c=>c.local_date>=ago(6)),xw=w.reduce((a,c)=>a+c.xp_gained,0),hw=S.hlogs.length;
+  const days=[...Array(7)].map((_,i)=>{const d=ago(6-i);return[d,S.comps.filter(c=>c.local_date===d).length]}),mx=Math.max(1,...days.map(d=>d[1]));
+  return `<h1>Progress 📈</h1><div class="row"><div class="stat"><b>${xw}</b>XP 7 hari</div><div class="stat"><b>${w.length}</b>quest selesai</div><div class="stat"><b>${hw}</b>check habit</div></div>
+  <div class="card"><b>Quest selesai per hari</b><div class="row" style="align-items:flex-end;height:90px;margin-top:8px">${days.map(d=>`<div style="flex:1;text-align:center"><div style="background:var(--rose);border-radius:6px 6px 0 0;height:${d[1]/mx*60}px;min-height:3px"></div><div class="muted" style="font-size:10px">${d[0].slice(8)}</div></div>`).join('')}</div></div>
+  <h2>Riwayat quest</h2>${S.comps.slice(0,15).map(c=>`<div class="card row sp"><span>${esc(S.quests.find(q=>q.id===c.quest_id)?.title||'(quest dihapus)')}</span><span class="muted">${c.local_date} · +${c.xp_gained} XP</span></div>`).join('')||'<div class="card empty">Belum ada riwayat.</div>'}`}
+
+/* ---------- BUSINESS (Phase 3) ---------- */
+const businessView=()=>`<h1>Business 💼</h1><div class="card empty"><div style="font-size:40px">🚧</div><b>Segera hadir</b><p>Business Tracker dan Financial Tracker dibangun di Phase 3, setelah Phase 1 dan 2 lolos pengujian.</p></div>`;
+
+/* ---------- PROFILE ---------- */
+function profileView(){const rest=S.restToday;
+  return `<h1>Profile 👤</h1><div class="card"><p class="muted">${esc(S.session.user.email)}</p><input id="pn" value="${esc(S.profile.display_name)}" placeholder="Nama"><p class="muted">Zona waktu</p>${tzSelect()}
+  <p class="muted">Fokus</p><div>${Object.entries(CATS).map(([k,v])=>`<span class="chip ${S.pick.includes(k)?'on':''}" onclick="tog('${k}')">${v}</span>`).join('')}</div>
+  <button style="width:100%;margin-top:10px" onclick="saveProfile()">Simpan</button></div>
+  <div class="card"><b>🌙 Easy Day</b><p class="muted">Butuh istirahat? Tandai hari ini sebagai hari istirahat, streak-mu tidak terhitung terlewat.</p><button class="ghost" onclick="restDay()">Aku istirahat hari ini</button></div>
+  <div class="card"><p class="muted">Hapus akun & data belum tersedia di versi ini (direncanakan sebelum rilis publik).</p></div>
+  <button class="ghost" style="width:100%" onclick="logout()">Keluar</button>`}
+async function saveProfile(){if(!S.pick.length)return toast('Pilih minimal satu fokus');const r=await sb.from('profiles').update({display_name:$('#pn').value.trim()||'Player',timezone:$('#tz').value,focus_areas:S.pick}).eq('id',uid());if(r.error)return toast(r.error.message);toast('Tersimpan ✔');await load();render()}
+async function restDay(){const r=await sb.from('rest_days').upsert({user_id:uid(),local_date:today()});toast(r.error?r.error.message:'Istirahat yang cukup ya 🌙')}
+
+/* ---------- START ---------- */
+sb.auth.onAuthStateChange((ev,ses)=>setTimeout(async()=>{
+  S.session=ses;if(ev==='PASSWORD_RECOVERY')S.recovery=true;
+  if(ses&&!S.recovery){try{await load()}catch(e){toast('Gagal memuat data')}}else{S.profile=null;S.stats=null;S.pick=[];S.tab='home'}
+  S.loading=false;render()},0));
+if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js'));
+</script></body></html>
